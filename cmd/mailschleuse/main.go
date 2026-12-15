@@ -34,7 +34,32 @@ var version = "dev"
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe the local HTTP endpoint and exit (used by the container healthcheck)")
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		fmt.Fprintln(out, "Usage: mailschleuse [flags] [command]")
+		fmt.Fprintln(out, "\nCommands:")
+		fmt.Fprintln(out, "  healthcheck   probe the running instance's HTTP endpoint, exit 0 if healthy")
+		fmt.Fprintln(out, "  version       print the version and exit")
+		fmt.Fprintln(out, "\nWithout a command the server starts. It is configured through MS_* variables.")
+		fmt.Fprintln(out, "\nFlags:")
+		flag.PrintDefaults()
+	}
 	flag.Parse()
+
+	// The image has no shell, curl or wget, so health probes call the binary
+	// itself: "mailschleuse healthcheck" (e.g. Quadlet's HealthCmd) or the
+	// older "-healthcheck" flag.
+	switch flag.Arg(0) {
+	case "":
+	case "healthcheck":
+		*healthcheck = true
+	case "version":
+		*showVersion = true
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n", flag.Arg(0))
+		flag.Usage()
+		os.Exit(2)
+	}
 
 	if *showVersion {
 		fmt.Println("mailschleuse", version)
@@ -122,6 +147,8 @@ func run() error {
 		Endpoints:  describeEndpoints(cfg),
 		Routes:     describeRoutes(cfg),
 		Logger:     logger,
+
+		ReplyMailbox: cfg.POP3Mailbox,
 	})
 
 	httpServer := &http.Server{

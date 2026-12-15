@@ -45,6 +45,6 @@ USER 65532:65532
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD ["/mailschleuse", "-healthcheck"]
+  CMD ["/mailschleuse", "healthcheck"]
 
 ENTRYPOINT ["/mailschleuse"]
