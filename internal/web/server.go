@@ -46,6 +46,10 @@ type Options struct {
 	Endpoints  []Endpoint
 	Routes     []string
 	Logger     *slog.Logger
+
+	// ReplyMailbox is where a simulated reply goes by default: the mailbox
+	// POP3 serves, so the application picks the answer up on its next poll.
+	ReplyMailbox string
 }
 
 // Server serves the API and the UI. It is an http.Handler, plus a Shutdown
@@ -81,6 +85,7 @@ func New(opts Options) *Server {
 	mux.HandleFunc("GET /api/messages/{id}", s.handleGetMessage)
 	mux.HandleFunc("PATCH /api/messages/{id}", s.handlePatchMessage)
 	mux.HandleFunc("DELETE /api/messages/{id}", s.handleDeleteMessage)
+	mux.HandleFunc("GET /api/messages/{id}/reply", s.handleReplyDraft)
 	mux.HandleFunc("GET /api/messages/{id}/raw", s.handleRawMessage)
 	mux.HandleFunc("GET /api/messages/{id}/html", s.handleHTMLMessage)
 	mux.HandleFunc("GET /api/messages/{id}/attachments/{part}", s.handleAttachment)

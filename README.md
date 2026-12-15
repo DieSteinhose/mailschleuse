@@ -95,6 +95,23 @@ curl -X POST http://localhost:8080/api/messages \
   }'
 ```
 
+**Answering a mail your application sent:** open it in the outbox and click
+**Reply**. The compose dialog opens with everything a mail client would set:
+sender and recipient swapped (`Reply-To` honoured), `AW:` in front of the
+subject (unless it already carries `AW:`/`Re:`), `In-Reply-To` and `References`
+pointing at the original, and its text quoted. The target defaults to the POP3
+mailbox, so after **Deliver message** your application fetches the answer on its
+next poll - "the customer replied to the ticket mail" in one click.
+
+The same draft is available over the API, ready to adjust and post:
+
+```bash
+curl -s http://localhost:8080/api/messages/<id>/reply \
+  | jq '.text = "Still broken, sorry."' \
+  | curl -X POST http://localhost:8080/api/messages \
+      -H 'Content-Type: application/json' --data-binary @-
+```
+
 **Replaying a captured `.eml` file:**
 
 ```bash
@@ -249,6 +266,7 @@ All endpoints live under `/api`. Responses are JSON.
 | `POST`   | `/api/messages`                             | Compose and deliver a message            |
 | `POST`   | `/api/messages/import?mailbox=`             | Store a raw `.eml`                       |
 | `GET`    | `/api/messages/{id}`                        | Parsed message with headers and parts    |
+| `GET`    | `/api/messages/{id}/reply`                  | Reply draft for `POST /api/messages` (`?mailbox=`) |
 | `GET`    | `/api/messages/{id}/raw`                    | Verbatim source (`?download=true`)       |
 | `GET`    | `/api/messages/{id}/html`                   | HTML body for the preview iframe         |
 | `GET`    | `/api/messages/{id}/attachments/{partId}`   | Attachment download                      |
@@ -266,6 +284,42 @@ That makes assertions in an automated test straightforward:
 curl -s 'http://localhost:8080/api/messages?mailbox=outbox&search=Ticket' \
   | jq '.total'
 ```
+
+## Health checks
+
+The image is built `FROM scratch`: there is no shell, `curl` or `wget` in it.
+The binary probes itself instead:
+
+```bash
+/mailschleuse healthcheck   # exit 0 when /healthz answers 200, 1 otherwise
+```
+
+The image's `HEALTHCHECK` already uses it. `/healthz` is never behind basic
+auth, and the probe honours `MS_HTTP_ADDR` and `MS_WEB_BASE_PATH`.
+
+### Podman Quadlet
+
+```ini
+# ~/.config/containers/systemd/mailschleuse.container
+[Container]
+Image=ghcr.io/diesteinhose/mailschleuse:1
+PublishPort=8080:8080
+PublishPort=1025:1025
+PublishPort=1110:1110
+Volume=mailschleuse-data:/data
+HealthCmd=/mailschleuse healthcheck
+HealthInterval=30s
+HealthStartPeriod=5s
+Notify=healthy
+
+[Install]
+WantedBy=default.target
+```
+
+`HealthCmd` is set explicitly because Podman does not always take the
+healthcheck over from an OCI image. With `Notify=healthy` (Podman 5.0 or newer) the unit only counts
+as started once the first probe passed, so units that depend on it wait for a
+working mail sink.
 
 ## Persistence
 
@@ -312,7 +366,12 @@ The container image is built by GitHub Actions for `linux/amd64` and
 ghcr.io/diesteinhose/mailschleuse:latest    # latest main build
 ghcr.io/diesteinhose/mailschleuse:1.2.3     # released version
 ghcr.io/diesteinhose/mailschleuse:1.2       # latest 1.2.x
+ghcr.io/diesteinhose/mailschleuse:1         # latest 1.x - pin this
 ```
+
+Releases are cut by pushing a `v*` tag (`git tag -a v1.0.0 && git push origin
+v1.0.0`); the release workflow publishes the versioned images and attaches
+binaries for Linux, macOS and Windows to the GitHub release.
 
 ## Not a production mail server
 

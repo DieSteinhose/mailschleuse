@@ -18,6 +18,7 @@ const state = {
   detail: null,
   search: '',
   tab: 'preview',
+  composeIsReply: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -238,6 +239,8 @@ function renderDetail() {
       </dl>
       <div class="detail-actions">
         <button class="btn back-btn" type="button" data-action="back">← Back</button>
+        <button class="btn" type="button" data-action="reply"${state.config?.readOnly ? ' disabled' : ''}
+                title="Put an answer to this message into the inbox, threaded with In-Reply-To and References">Reply</button>
         <a class="btn" href="api/messages/${encodeURIComponent(detail.id)}/raw?download=true" download>Download .eml</a>
         <button class="btn" type="button" data-action="unread">Mark unread</button>
         <button class="btn btn-danger" type="button" data-action="delete">Delete</button>
@@ -313,6 +316,11 @@ async function detailAction(action) {
       document.body.classList.remove('detail-open');
       return;
     }
+    if (action === 'reply') {
+      const draft = await request(`/messages/${encodeURIComponent(detail.id)}/reply`);
+      openCompose(draft);
+      return;
+    }
     if (action === 'delete') {
       await request(`/messages/${encodeURIComponent(detail.id)}`, { method: 'DELETE' });
       state.selectedId = null;
@@ -361,11 +369,32 @@ function readFileAsBase64(file) {
   });
 }
 
-function openCompose() {
+// openCompose shows the compose dialog. With a draft - the reply the server
+// prepared for a message - the fields are filled from it; without one a plain
+// new message starts, discarding a reply left over from an earlier opening.
+function openCompose(draft) {
+  const isReply = Boolean(draft && draft.subject !== undefined);
+  if (!isReply && state.composeIsReply) el('compose-form').reset();
+  state.composeIsReply = isReply;
+
+  const target = isReply ? draft.mailbox : state.mailbox;
   const select = el('c-mailbox');
   select.innerHTML = state.mailboxes
-    .map((box) => `<option value="${escapeHTML(box.name)}"${box.name === state.mailbox ? ' selected' : ''}>${escapeHTML(box.name)}</option>`)
+    .map((box) => `<option value="${escapeHTML(box.name)}"${box.name === target ? ' selected' : ''}>${escapeHTML(box.name)}</option>`)
     .join('');
+  el('compose-title').textContent = isReply ? 'Reply to message' : 'Compose message';
+
+  if (isReply) {
+    el('c-from').value = draft.from || '';
+    el('c-to').value = (draft.to || []).join(', ');
+    el('c-cc').value = '';
+    el('c-subject').value = draft.subject || '';
+    el('c-text').value = draft.text || '';
+    el('c-html').value = '';
+    el('c-headers').value = Object.entries(draft.headers || {})
+      .map(([name, value]) => `${name}: ${value}`).join('\n');
+    el('c-files').value = '';
+  }
   dom.composeDialog.showModal();
 }
 
@@ -478,7 +507,7 @@ async function boot() {
   el('theme-btn').addEventListener('click', () => {
     applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
   });
-  el('compose-btn').addEventListener('click', openCompose);
+  el('compose-btn').addEventListener('click', () => openCompose());
   el('endpoints-btn').addEventListener('click', openEndpoints);
   el('refresh-btn').addEventListener('click', () => loadMessages().catch((e) => toast(e.message, 'error')));
   el('compose-form').addEventListener('submit', submitCompose);
